@@ -1,9 +1,8 @@
-gc()
 rm(list = ls())
+gc()
 
 library(quanteda)
 library(tidytext)
-# library(ngram)
 library(tidyverse)
 library(data.table)
 library(tictoc)
@@ -15,21 +14,18 @@ setwd('data\\en_US')
 
 badWords <- dget('swear_words.txt')
 badWords <- paste("\\b", badWords, "\\b", sep="", collapse = "|")
-
-?tic
+strict_eng <- "^[a-z]+('[a-z]+)?$" # strict regex filter that drops non-ASCII / non-English characters.
+pattern <- "^(.*)\\s+([^\\s]+)$" # split the last set of white space characters into 2 parts.
 
 process_text <- function(file_path, n_level = 2, min_count = 2){ # , top_k = 5) {
   print(str_c("Starting ", n_level, "-grams..."))
-  # corpus_tbl <- tibble(file = file_path) %>%
-  #   mutate(text = map(file, ~ read_lines(.x, progress = FALSE))) %>%
-  #   unnest(text) %>%
-  #   filter(text != "") %>%
-  #   filter(!str_detect(text, badWords)) # Filter bad words
-  tic()
+  
+  tic("read")
   raw <- unlist(map(file_path, ~ read_lines(.x, progress = FALSE)))
   toc()
+  
   # tokenize each text as named list of word subject to removal rules that set to be T
-  tic()
+  tic("tokenize")
   tk <- tokens(raw, remove_punct = TRUE,
                     remove_symbols = TRUE,
                     remove_numbers = TRUE,
@@ -38,32 +34,27 @@ process_text <- function(file_path, n_level = 2, min_count = 2){ # , top_k = 5) 
     tokens_remove(pattern = badWords) %>% 
     tokens_tolower()
   toc()
-  # glue it back as one in a tibble where each row repr 1 text and the column name 
-  # is text and thenshaping
-  # corp <- tibble(text = sapply(tk, paste, collapse = " ")) 
-  # print(nrow(corp)) # 2360148
-  # corp <- filter(corp, text != "")
-  # print(nrow(corp)) # 2360089
-  # corp <- filter(corp, !str_detect(text, badWords))
-  tic()
+
+  tic("corpus")
   corp <- tibble(text = sapply(tk, paste, collapse = " ")) %>% 
     filter(text != "") # ensure no empty corpus
   toc()
+  rm(tk, raw); gc()
   
   print(str_c("Extracting ", n_level, "-grams...")) # a tibble of ngram (1 row, n ngram)
-  tic()
+  
+  tic("extract ngrams")
   ng <- corp %>%
     unnest_tokens(output = ngram, input = text, token = "ngrams", n = n_level) %>%
     drop_na(ngram)
   toc()
+  rm(corp); gc()
   
   # create a tibble of 4 columns with count as freq
   print(str_c("Filtering ", n_level, "-grams..."))
   
-  strict_eng <- "^[a-z]+('[a-z]+)?$" # strict regex filter that drops non-ASCII / non-English characters.
-  pattern <- "^(.*)\\s+([^\\s]+)$" # split the last set of white space characters into 2 parts.
-  tic()
-  clean_df <- ng %>% count(ngram, name = "freq") %>% filter(freq >= min_count) %>%
+  tic("count and filter")
+  counts <- ng %>% count(ngram, name = "freq") %>% # filter(freq >= min_count) %>%
     mutate(words_list = str_split(ngram, "\\s+")) %>%
     filter(map_lgl(words_list, ~ all(str_detect(.x, strict_eng)))) %>%
     select(-words_list) %>% 
@@ -73,44 +64,71 @@ process_text <- function(file_path, n_level = 2, min_count = 2){ # , top_k = 5) 
       # n = as.integer(n_level)
     ) %>% select(prefix, prediction, freq) #n, prefix, prediction, count)
   toc()
+  rm(ng); gc()
+  
   # Turn it into data.table
   print(str_c("Indexing for ", n_level, "-grams..."))
-  tic()
-  dt <- as.data.table(clean_df)
-  dt <- dt[order(-freq), by = .(prefix)] # , head(.SD, top_k), by = .(prefix)]
-  # setkey(dt, prefix)
+  
+  tic("split primary & singletons")
+  primary_dt <- as.data.table(counts[counts$freq >= min_count, ])
+  setorder(primary_dt, prefix, -freq)
+  singleton_dt <- as.data.table(counts[counts$freq == 1L, c("prefix", "prediction")])
+  singleton_dt <- unique(singleton_dt)
+  # dt <- as.data.table(clean_df)
+  # dt <- dt[order(-freq), by = .(prefix)] # , head(.SD, top_k), by = .(prefix)]
+  # # setkey(dt, prefix)
   toc()
-  return(dt)
+  
+  # return(dt)
+  return(list(primary = primary_dt, singletons = singleton_dt))
 }
 
-fit_schema <- function(ngram_dt, n_level = 2) {
-  # tic()
-  # setnames(dt, "count", "freq")
-  if (n_level == 2) {
+fit_schema <- function(ngram_dt, n_level = 2L, tier = c("primary", "singleton")) {
+  tier <- match.arg(tier)
+  n_level <- as.integer(n_level)
+  # prefix_cols <- paste0("word_", seq_len(n_level - 1L))
+  # pred_col <- paste0("word_", n_level)
+  word_cols <- paste0("word_", seq_len(n_level))
+  
+  if (n_level == 2L) {
     db_df <- ngram_dt %>%
-      mutate(word_1 = prefix, word_2 = prediction) %>%
-      select(word_1, word_2, freq)
-  } else if (n_level == 3) {
-    db_df <- ngram_dt %>% 
+      mutate(word_1 = prefix, word_2 = prediction)
+  } else if (n_level == 3L) {
+    db_df <- ngram_dt %>%
       separate(prefix, into = c("word_1", "word_2"), sep = "_") %>%
-      mutate(word_3 = prediction) %>% select(word_1, word_2, word_3, freq)
-  } else if (n_level == 4) {
+      mutate(word_3 = prediction)
+  } else if (n_level == 4L) {
     db_df <- ngram_dt %>%
       separate(prefix, into = c("word_1", "word_2", "word_3"), sep = "_") %>%
-      mutate(word_4 = prediction) %>%
-      select(word_1, word_2, word_3, word_4, freq)
+      mutate(word_4 = prediction)
+  } else {
+    stop("Unsupported n_level; only 2 to 4")
   }
-  # toc()
+  
+  if (tier == "primary") {
+    db_df <- db_df %>%
+      mutate(freq = as.integer(freq)) %>%
+      select(all_of(word_cols), freq) %>% 
+      filter(!if_any(all_of(word_cols), ~ nchar(.x, type = "chars") > 50L))
+  } else {
+    db_df <- db_df %>%
+      select(all_of(word_cols)) %>%
+    filter(!if_any(all_of(word_cols), ~ nchar(.x, type = "chars") > 50L))
+  }
+  
   return(db_df)
 }
 
-write_db <- function(ngram_df, n_level){
+write_db <- function(ngram_df, n_level, tier = "primary"){
   if (n_level == 2) {
     table_name <- "bigrams"
   } else if (n_level == 3){
     table_name <- "trigrams"
   } else if (n_level == 4){
     table_name <- "quadgrams"
+  }
+  if (tier == "singletons"){
+    table_name <- paste0(table_name, "_singletons")
   }
   
   con <- dbConnect(
@@ -121,12 +139,18 @@ write_db <- function(ngram_df, n_level){
     user     = Sys.getenv("DB_USER"),
     password = Sys.getenv("DB_PASSWORD")
   )
+  on.exit(dbDisconnect(con), add = TRUE)
   
-  tic()
+  total_rows <- nrow(ngram_df)
+  
+  # if (nrow(ngram_df) == 0) return(invisible(NULL))
+  if (total_rows == 0) return(invisible(NULL))
+  
+  tic(sprintf("write %s (%d rows)", table_name, total_rows))
   dbWriteTable(con, table_name, ngram_df, append = TRUE, row.names = FALSE)
   toc()
   
-  dbDisconnect(con)
+  # dbDisconnect(con)
 }
 
 corpus_files <- c("en_US.twitter.txt", "en_US.blogs.txt", "en_US.news.txt")
@@ -136,28 +160,36 @@ dt_3gram <- process_text(corpus_files, n_level = 3, min_count = 2) # 1299.14 sec
 dt_4gram <- process_text(corpus_files, n_level = 4, min_count = 2) #
 
 str(dt_2gram)
-dt_2gram_fit <- fit_schema(dt_2gram)
-str(dt_2gram_fit)
-write_db(dt_2gram_fit, 2)
-rm("dt_2gram"); rm("dt_2gram_fit")
+dt_2gram_pri <- fit_schema(dt_2gram$primary, n_level = 2, tier = "primary")
+str(dt_2gram_pri)
+write_db(dt_2gram_pri, 2, tier = "primary")
+rm(dt_2gram_pri)
+dt_2gram_sin <- fit_schema(dt_2gram$singletons, n_level = 2L, tier = "singleton")
+str(dt_2gram_sin)
+write_db(dt_2gram_sin, n_level = 2, tier = "singletons")
+rm("dt_2gram"); rm("dt_2gram_sin")
 
 str(dt_3gram)
-dt_3gram_fit <- fit_schema(dt_3gram, 3)
-str(dt_3gram_fit)
-write_db(dt_3gram_fit, 3)
-rm("dt_3gram"); rm("dt_3gram_fit")
+dt_3gram_pri <- fit_schema(dt_3gram$primary, n_level = 3, tier = "primary")
+str(dt_3gram_pri)
+write_db(dt_3gram_pri, 3, tier = "primary")
+rm(dt_3gram_pri)
+dt_3gram_sin <- fit_schema(dt_3gram$singletons, n_level = 3L, tier = "singleton")
+str(dt_3gram_sin)
+write_db(dt_3gram_sin, n_level = 3, tier = "singletons")
+rm("dt_3gram"); rm("dt_3gram_sin")
 
-str(dt_3gram)
-dt_3gram_fit <- fit_schema(dt_3gram, 3)
-str(dt_3gram_fit)
-write_db(dt_3gram_fit, 3)
-rm("dt_3gram"); rm("dt_3gram_fit")
-
+?gc
+gc()
 str(dt_4gram)
-dt_4gram_fit <- fit_schema(dt_4gram, 4)
-str(dt_4gram_fit)
-write_db(dt_4gram_fit, 4)
-rm("dt_4gram"); rm("dt_4gram_fit")
+dt_4gram_pri <- fit_schema(dt_4gram$primary, n_level = 4, tier = "primary")
+str(dt_4gram_pri)
+write_db(dt_4gram_pri, 4, tier = "primary")
+rm(dt_4gram_pri); gc()
+dt_4gram_sin <- fit_schema(dt_4gram$singletons, n_level = 4L, tier = "singleton")
+str(dt_4gram_sin)
+write_db(dt_4gram_sin, n_level = 4, tier = "singletons")
+rm("dt_4gram"); rm("dt_4gram_sin")
 
 # corpus_files <- c("en_US.twitter_tilshutthe.txt")
 
