@@ -1,0 +1,131 @@
+         tbl          |   nrow   | tot_size | heap_size | ix_size 
+----------------------+----------+----------+-----------+---------
+ bigrams_singletons   |  9134896 | 695 MB   | 402 MB    | 293 MB
+ trigrams             |  7497753 | 676 MB   | 376 MB    | 301 MB
+ quadgrams_singletons | 60973651 | 5700 MB  | 3181 MB   | 2518 MB
+ quadgrams            |  5610440 | 554 MB   | 299 MB    | 254 MB
+ bigrams              |  4159047 | 354 MB   | 194 MB    | 160 MB
+ trigrams_singletons  | 35984236 | 3037 MB  | 1723 MB   | 1313 MB
+(6 rows)
+
+    tbl    | min_freq | max_freq | has_null 
+-----------+----------+----------+----------
+ bigrams   |        2 |   431638 | f
+ trigrams  |        2 |    34646 | f
+ quadgrams |        2 |     7738 | f
+(3 rows)
+
+     check_name     | bad_rows 
+--------------------+----------
+ bi_sing_null_check |        0
+(1 row)
+
+     check_name      | bad_rows 
+---------------------+----------
+ tri_sing_null_check |        0
+(1 row)
+
+      check_name      | bad_rows 
+----------------------+----------
+ quad_sing_null_check |        0
+(1 row)
+
+        tbl         | min_1 | max_1 | min_2 | max_2 
+--------------------+-------+-------+-------+-------
+ bigrams            |     1 |    36 |     1 |    33
+ bigrams_singletons |     1 |    50 |     1 |    50
+(2 rows)
+
+         tbl         | min_1 | max_1 | min_2 | max_2 | min_3 | max_3 
+---------------------+-------+-------+-------+-------+-------+-------
+ trigrams            |     1 |    34 |     1 |    33 |     1 |    33
+ trigrams_singletons |     1 |    50 |     1 |    50 |     1 |    50
+(2 rows)
+
+         tbl          | min_1 | max_1 | min_2 | max_2 | min_3 | max_3 | min_4 | max_4 
+----------------------+-------+-------+-------+-------+-------+-------+-------+-------
+ quadgrams            |     1 |    34 |     1 |    33 |     1 |    33 |     1 |    33
+ quadgrams_singletons |     1 |    50 |     1 |    50 |     1 |    50 |     1 |    50
+(2 rows)
+
+ bigram_overlap 
+----------------
+              0
+(1 row)
+
+ trigram_overlap 
+-----------------
+               0
+(1 row)
+
+ quadgrams_overlap 
+-------------------
+                 0
+(1 row)
+
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=8.46..8.47 rows=1 width=9) (actual time=0.113..0.114 rows=0.00 loops=1)
+   Buffers: shared hit=4 read=2
+   ->  Sort  (cost=8.46..8.47 rows=1 width=9) (actual time=0.113..0.113 rows=0.00 loops=1)
+         Sort Key: freq DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=4 read=2
+         ->  Index Scan using quadgrams_pkey on quadgrams  (cost=0.43..8.45 rows=1 width=9) (actual time=0.086..0.086 rows=0.00 loops=1)
+               Index Cond: (((word_1)::text = 'Thank'::text) AND ((word_2)::text = 'you'::text) AND ((word_3)::text = 'so'::text))
+               Index Searches: 1
+               Buffers: shared hit=1 read=2
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.236 ms
+ Execution Time: 0.141 ms
+(14 rows)
+
+                                                                QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=8.46..8.47 rows=1 width=9) (actual time=0.105..0.107 rows=17.00 loops=1)
+   Buffers: shared hit=2 read=2
+   ->  Sort  (cost=8.46..8.47 rows=1 width=9) (actual time=0.104..0.105 rows=17.00 loops=1)
+         Sort Key: freq DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=2 read=2
+         ->  Index Scan using quadgrams_pkey on quadgrams  (cost=0.43..8.45 rows=1 width=9) (actual time=0.086..0.092 rows=17.00 loops=1)
+               Index Cond: (((word_1)::text = 'thank'::text) AND ((word_2)::text = 'you'::text) AND ((word_3)::text = 'so'::text))
+               Index Searches: 1
+               Buffers: shared hit=2 read=2
+ Planning Time: 0.105 ms
+ Execution Time: 0.123 ms
+(12 rows)
+
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=353.99..354.04 rows=20 width=9) (actual time=0.209..0.211 rows=20.00 loops=1)
+   Buffers: shared hit=105 read=3
+   ->  Sort  (cost=353.99..354.48 rows=193 width=9) (actual time=0.209..0.210 rows=20.00 loops=1)
+         Sort Key: freq DESC
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=105 read=3
+         ->  Index Scan using trigrams_pkey on trigrams  (cost=0.43..348.86 rows=193 width=9) (actual time=0.085..0.174 rows=212.00 loops=1)
+               Index Cond: (((word_1)::text = 'you'::text) AND ((word_2)::text = 'so'::text))
+               Index Searches: 1
+               Buffers: shared hit=105 read=3
+ Planning Time: 0.083 ms
+ Execution Time: 0.225 ms
+(12 rows)
+
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=11307.16..11307.21 rows=20 width=10) (actual time=4.073..4.076 rows=20.00 loops=1)
+   Buffers: shared hit=5154 read=32
+   ->  Sort  (cost=11307.16..11324.84 rows=7070 width=10) (actual time=4.073..4.074 rows=20.00 loops=1)
+         Sort Key: freq DESC
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=5154 read=32
+         ->  Index Scan using bigrams_pkey on bigrams  (cost=0.43..11119.03 rows=7070 width=10) (actual time=0.071..3.240 rows=5971.00 loops=1)
+               Index Cond: ((word_1)::text = 'so'::text)
+               Index Searches: 1
+               Buffers: shared hit=5154 read=32
+ Planning Time: 0.075 ms
+ Execution Time: 4.089 ms
+(12 rows)
+
